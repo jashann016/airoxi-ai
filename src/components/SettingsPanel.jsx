@@ -8,15 +8,16 @@ function SettingsPanel({ apiKeyInput, onKeyChange, onSaveKey, keyStatus }) {
   return (
     <section
       id="genai-settings-panel"
-      className="card"
-      style={{ marginTop: '1.25rem' }}
+      className="card settings-card"
       aria-label="GenAI Settings"
     >
       <h2>
         <ShieldCheck size={20} aria-hidden="true" /> Gemini API Configuration
       </h2>
       <p className="muted">
-        Optional: Enter your Google AI Studio Gemini API key to enable live LLM synthesis. Keys are kept strictly in browser <code>sessionStorage</code> and never persisted to disk.
+        Optional: Enter your Google AI Studio Gemini API key to enable live LLM synthesis.
+        Keys are kept strictly in browser <code>sessionStorage</code> and never persisted
+        to disk.
       </p>
       <form onSubmit={onSaveKey} className="search-row">
         <label htmlFor="gemini-key-input" className="sr-only">
@@ -35,7 +36,7 @@ function SettingsPanel({ apiKeyInput, onKeyChange, onSaveKey, keyStatus }) {
         </button>
       </form>
       {keyStatus && (
-        <p role="status" className="muted" style={{ marginTop: '0.5rem' }}>
+        <p role="status" className="muted status-note">
           {keyStatus}
         </p>
       )}

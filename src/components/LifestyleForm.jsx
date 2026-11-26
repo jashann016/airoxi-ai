@@ -37,20 +37,21 @@ function LifestyleForm({ profile, onProfileChange }) {
         </select>
       </div>
 
-      <label className="checkbox-row">
+      <div className="checkbox-row">
         <input
+          id="hepa-purifier-checkbox"
           type="checkbox"
           checked={profile.hasPurifier}
           onChange={(e) => onProfileChange('hasPurifier', e.target.checked)}
         />
-        <span>
+        <label htmlFor="hepa-purifier-checkbox">
           <strong>We own an indoor HEPA Air Purifier</strong>
           <br />
           <small className="muted">
             Adjusts indoor air hacks to your home equipment
           </small>
-        </span>
-      </label>
+        </label>
+      </div>
     </section>
   );
 }

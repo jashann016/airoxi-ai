@@ -23,7 +23,7 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div role="alert" className="card" style={{ margin: '2rem auto', maxWidth: '600px' }}>
+        <div role="alert" className="card error-boundary-card">
           <h2>Something went wrong</h2>
           <p className="muted">{this.state.errorMessage}</p>
           <button type="button" className="btn btn-primary" onClick={this.handleReset}>

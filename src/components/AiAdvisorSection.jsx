@@ -28,19 +28,11 @@ function AiAdvisorSection({ question, onQuestionChange, onAskSubmit, askingAi, a
 
       {answer && (
         <div className="chat-box" role="status" aria-live="polite">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem',
-              fontWeight: 700,
-              marginBottom: '0.35rem',
-            }}
-          >
+          <div className="chat-header">
             <CheckCircle2 size={16} color="#0f766e" aria-hidden="true" />
             AirOXi Guidance
           </div>
-          <p style={{ margin: 0 }}>{answer}</p>
+          <p className="no-margin">{answer}</p>
         </div>
       )}
     </section>

@@ -35,26 +35,25 @@ function ImpactCalculatorSection({ impact, selectedActions, onToggleAction }) {
         </div>
       </div>
 
-      <div className="stack" style={{ gap: '0.6rem' }}>
+      <div className="stack-tight">
         {SUSTAINABLE_ACTIONS.map((action) => {
           const checked = selectedActions.includes(action.id);
           return (
-            <label key={action.id} className="checkbox-row">
+            <div key={action.id} className="checkbox-row">
               <input
+                id={`action-${action.id}`}
                 type="checkbox"
                 checked={checked}
                 onChange={() => onToggleAction(action.id)}
               />
-              <div>
+              <label htmlFor={`action-${action.id}`}>
                 <span className="tag">{action.category}</span>
-                <div style={{ fontWeight: 600, fontSize: '0.93rem' }}>
-                  {action.title}
-                </div>
+                <div className="action-title">{action.title}</div>
                 <small className="muted">
                   -{action.pm25ReductionPct}% PM2.5 • {action.explanation}
                 </small>
-              </div>
-            </label>
+              </label>
+            </div>
           );
         })}
       </div>

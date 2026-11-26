@@ -6,37 +6,44 @@ Built for **Build with AI: PromptWars (Challenge 06)** using **Google Antigravit
 Severe winter smog and urban air pollution disproportionately impact families, children, and respiratory-sensitive individuals. AirOXi AI bridges real-time telemetry with GenAI-powered, location-specific low-emission daily routines, budget-friendly indoor air quality hacks, and a measurable impact calculator.
 
 ## Key Features
-- **Live City Air Quality Telemetry:** Integrates with the Open-Meteo Air Quality & Geocoding APIs to fetch real-time US AQI, PM2.5, PM10, and NO2 levels with an offline winter-smog fallback.
+- **Live City Air Quality Telemetry:** Integrates with Open-Meteo Air Quality & Geocoding APIs with a 5-minute in-memory TTL/LRU cache (`TtlCache`), `AbortController` timeouts, and an offline winter-smog fallback.
 - **GenAI Tailored Action Plan (Gemini 2.5 Flash):** Generates time-windowed daily routines and indoor air hacks tailored to household sensitivity, commute mode, and purifier availability.
 - **Direct Impact Calculator:** Interactive checklist quantifying PM2.5 exposure reduction (%), estimated indoor PM2.5 (µg/m³), CO2 savings (kg/month), and energy/fuel savings (₹/month).
 - **Conversational Smog Q&A:** Context-aware assistant for immediate family safety questions.
-- **Security & Accessibility:** Strict input sanitization against XSS/control characters, zero hardcoded secrets, semantic HTML landmarks, ARIA live regions, and keyboard navigation.
+- **Security, Quality & Accessibility:** Strict XSS/control-char sanitization, zero hardcoded secrets, zero inline JSX styles, React `ErrorBoundary`, ESLint + `jsx-a11y` compliance, semantic landmarks, and 20 automated Vitest tests.
 
 ## Architecture
 ```
 src/
+├── components/
+│   ├── ActionPlanSection.jsx        # Memoized GenAI routine & indoor hacks
+│   ├── AiAdvisorSection.jsx         # Memoized conversational smog Q&A
+│   ├── AqiTelemetryCard.jsx         # Memoized city search, presets & AQI card
+│   ├── ErrorBoundary.jsx            # Production error recovery boundary
+│   ├── Header.jsx                   # Memoized semantic header & settings toggle
+│   ├── ImpactCalculatorSection.jsx  # Memoized PM2.5/CO2/cost calculator
+│   ├── LifestyleForm.jsx            # Memoized family & commute profile form
+│   └── SettingsPanel.jsx            # Memoized sessionStorage API key config
 ├── services/
-│   ├── aqiService.js        # Open-Meteo live AQI & geocoding + fallback
-│   └── geminiService.js     # Gemini 2.5 Flash structured plan & Q&A
+│   ├── aqiService.js                # Open-Meteo live AQI, geocoding & cache
+│   └── geminiService.js             # Gemini 2.5 Flash structured plan & Q&A
 ├── utils/
-│   ├── impactCalculator.js  # Compound PM2.5 & CO2 impact model
-│   └── security.js          # Input sanitization & key format validation
+│   ├── cache.js                     # Generic TTL/LRU cache & timeout fetch
+│   ├── impactCalculator.js          # Compound PM2.5 & CO2 impact model
+│   └── security.js                  # Input sanitization & key validation
 ├── test/
 │   ├── setup.js
-│   └── app.test.jsx         # Automated unit & component tests
-├── App.jsx
+│   └── app.test.jsx                 # 20 unit, integration & a11y tests
+├── App.jsx                          # Clean state & memoized orchestrator
 ├── main.jsx
-└── styles.css
+└── styles.css                       # Zero-inline-style semantic CSS
 ```
 
-## Setup & Local Development
+## Setup & Verification
 ```bash
 npm install
 cp .env.example .env   # Optional: add VITE_GEMINI_API_KEY
-npm run dev
-```
-
-## Automated Testing
-```bash
-npm test
+npm run lint           # ESLint + jsx-a11y static analysis
+npm test               # 20 automated Vitest unit & integration tests
+npm run build          # Production Vite bundle
 ```

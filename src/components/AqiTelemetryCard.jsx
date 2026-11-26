@@ -65,23 +65,17 @@ function AqiTelemetryCard({
 
       <div
         className="aqi-card"
-        style={{
-          background: severity.bg,
-          color: severity.color,
-          marginTop: '1rem',
-        }}
+        data-severity={severity.badge}
         aria-live="polite"
       >
         <div className="aqi-score-row">
           <div>
-            <div style={{ fontSize: '0.85rem', fontWeight: 700 }}>{telemetry.city}</div>
+            <div className="aqi-city-title">{telemetry.city}</div>
             <div className="aqi-number">{telemetry.aqi}</div>
           </div>
           <span className="aqi-badge">{severity.label}</span>
         </div>
-        <p style={{ margin: '0.6rem 0 0', fontSize: '0.84rem', fontWeight: 600 }}>
-          {severity.advice}
-        </p>
+        <p className="aqi-advice">{severity.advice}</p>
 
         <div className="metrics-mini">
           <div className="metric-box">
@@ -97,7 +91,7 @@ function AqiTelemetryCard({
             <strong>{telemetry.no2}</strong>
           </div>
         </div>
-        <p style={{ margin: '0.55rem 0 0', fontSize: '0.72rem', opacity: 0.85 }}>
+        <p className="aqi-meta">
           {telemetry.source} • Updated {telemetry.updatedAt}
         </p>
       </div>
