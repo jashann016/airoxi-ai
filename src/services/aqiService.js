@@ -1,9 +1,12 @@
 /**
  * Live Air Quality Service using Open-Meteo Geocoding & Air Quality APIs.
- * Free, zero-auth public endpoints with graceful offline/error fallback.
+ * Includes in-memory TTL caching and timeout-bounded fetch requests.
  */
 
 import { sanitizeInput } from '../utils/security.js';
+import { TtlCache, fetchWithTimeout } from '../utils/cache.js';
+
+const aqiCache = new TtlCache(300_000, 30); // 5-minute TTL
 
 export const PRESET_CITIES = [
   { name: 'New Delhi', country: 'India', lat: 28.6139, lon: 77.209 },
@@ -13,6 +16,13 @@ export const PRESET_CITIES = [
   { name: 'Kolkata', country: 'India', lat: 22.5726, lon: 88.3639 },
   { name: 'Lahore', country: 'Pakistan', lat: 31.5204, lon: 74.3587 },
 ];
+
+/**
+ * Clears the internal AQI telemetry cache (useful for testing/refresh).
+ */
+export function clearAqiCache() {
+  aqiCache.clear();
+}
 
 /**
  * Classifies US AQI numeric score into severity metadata.
@@ -76,26 +86,32 @@ export function getAqiSeverity(aqi) {
 }
 
 /**
- * Fetches live air quality telemetry for given coordinates.
+ * Fetches live air quality telemetry for given coordinates with TTL caching.
  * @param {number} lat
  * @param {number} lon
  * @param {string} cityName
  */
 export async function fetchAirQualityByCoords(lat, lon, cityName) {
+  const cacheKey = `${Number(lat).toFixed(2)}:${Number(lon).toFixed(2)}`;
+  const cached = aqiCache.get(cacheKey);
+  if (cached) {
+    return { ...cached, city: cityName };
+  }
+
   const url =
     `https://air-quality-api.open-meteo.com/v1/air-quality` +
     `?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
     `&current=us_aqi,pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,ozone`;
 
   try {
-    const response = await fetch(url);
+    const response = await fetchWithTimeout(url, {}, 5000);
     if (!response.ok) {
       throw new Error(`AQI API returned ${response.status}`);
     }
     const data = await response.json();
     const current = data.current || {};
 
-    return {
+    const result = {
       city: cityName,
       aqi: Math.round(current.us_aqi ?? 215),
       pm25: Number((current.pm2_5 ?? 142.5).toFixed(1)),
@@ -105,8 +121,10 @@ export async function fetchAirQualityByCoords(lat, lon, cityName) {
       source: 'Open-Meteo Live Telemetry',
       updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
+
+    aqiCache.set(cacheKey, result);
+    return result;
   } catch {
-    // Graceful fallback ensures demo reliability even offline
     return {
       city: cityName,
       aqi: 268,
@@ -132,7 +150,7 @@ export async function searchCityAirQuality(rawCityQuery) {
 
   try {
     const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`;
-    const geoRes = await fetch(geoUrl);
+    const geoRes = await fetchWithTimeout(geoUrl, {}, 5000);
     if (!geoRes.ok) {
       throw new Error('Geocoding service unavailable');
     }

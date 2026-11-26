@@ -1,17 +1,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import App from '../App.jsx';
+import ErrorBoundary from '../components/ErrorBoundary.jsx';
 import { sanitizeInput, isValidApiKeyFormat } from '../utils/security.js';
+import { TtlCache } from '../utils/cache.js';
 import { calculateImpact, SUSTAINABLE_ACTIONS } from '../utils/impactCalculator.js';
 import {
   getAqiSeverity,
   fetchAirQualityByCoords,
   searchCityAirQuality,
+  clearAqiCache,
 } from '../services/aqiService.js';
 import {
   generateTailoredPlan,
   askAirQualityAssistant,
   getActiveApiKey,
+  clearPlanCache,
 } from '../services/geminiService.js';
 
 describe('1. Extreme Security & Adversarial Sanitization', () => {
@@ -45,7 +49,43 @@ describe('1. Extreme Security & Adversarial Sanitization', () => {
   });
 });
 
-describe('2. Extreme Impact Calculator & Math Cap', () => {
+describe('2. Efficiency: TTL + LRU Cache & Deduplication', () => {
+  it('returns cached values within TTL and expires stale entries', () => {
+    vi.useFakeTimers();
+    const cache = new TtlCache(1000, 3);
+    cache.set('k1', 'v1');
+    expect(cache.get('k1')).toBe('v1');
+
+    vi.advanceTimersByTime(1200);
+    expect(cache.get('k1')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('evicts oldest entry when exceeding maxEntries capacity', () => {
+    const cache = new TtlCache(60_000, 2);
+    cache.set('a', 1);
+    cache.set('b', 2);
+    cache.set('c', 3); // Should evict 'a'
+    expect(cache.get('a')).toBeNull();
+    expect(cache.get('b')).toBe(2);
+    expect(cache.get('c')).toBe(3);
+  });
+
+  it('deduplicates repeated AQI coordinate fetches via cache', async () => {
+    clearAqiCache();
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ current: { us_aqi: 210, pm2_5: 130, pm10: 200, nitrogen_dioxide: 40 } }),
+    });
+
+    await fetchAirQualityByCoords(28.61, 77.2, 'New Delhi');
+    await fetchAirQualityByCoords(28.61, 77.2, 'New Delhi');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('3. Extreme Impact Calculator & Math Cap', () => {
   it('calculates zero reduction when no actions are selected', () => {
     const res = calculateImpact([], 350);
     expect(res.totalPm25ReductionPct).toBe(0);
@@ -71,7 +111,11 @@ describe('2. Extreme Impact Calculator & Math Cap', () => {
   });
 });
 
-describe('3. AQI Telemetry, Severity Tiers & Offline Resilience', () => {
+describe('4. AQI Telemetry, Severity Tiers & Offline Resilience', () => {
+  beforeEach(() => {
+    clearAqiCache();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -106,13 +150,15 @@ describe('3. AQI Telemetry, Severity Tiers & Offline Resilience', () => {
   });
 });
 
-describe('4. GenAI Gemini Service & Resilient Fallback', () => {
+describe('5. GenAI Gemini Service & Resilient Fallback', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    clearPlanCache();
   });
 
   afterEach(() => {
     sessionStorage.clear();
+    clearPlanCache();
     vi.restoreAllMocks();
   });
 
@@ -173,9 +219,11 @@ describe('4. GenAI Gemini Service & Resilient Fallback', () => {
   });
 });
 
-describe('5. Full End-to-End UI User Flows & Accessibility', () => {
+describe('6. Full End-to-End UI User Flows, ErrorBoundary & Accessibility', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    clearAqiCache();
+    clearPlanCache();
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -193,6 +241,23 @@ describe('5. Full End-to-End UI User Flows & Accessibility', () => {
     });
   });
 
+  it('catches rendering errors gracefully via ErrorBoundary', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function BrokenComponent() {
+      throw new Error('Simulated crash');
+    }
+
+    render(
+      <ErrorBoundary>
+        <BrokenComponent />
+      </ErrorBoundary>
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Something went wrong/i);
+    expect(screen.getByRole('button', { name: /Recover Interface/i })).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
   it('verifies semantic HTML landmarks and skip-to-content accessibility', async () => {
     render(<App />);
     expect(screen.getByRole('link', { name: /Skip to main content/i })).toBeInTheDocument();
@@ -208,25 +273,21 @@ describe('5. Full End-to-End UI User Flows & Accessibility', () => {
   it('supports city search, preset switching, lifestyle updates, and AI Q&A', async () => {
     render(<App />);
 
-    // Wait for initial async plan
     await waitFor(() => {
       expect(screen.getByText(/Low-Emission Daily Routine/i)).toBeInTheDocument();
     });
 
-    // Click preset city button
     fireEvent.click(screen.getByRole('button', { name: 'Mohali / Chandigarh' }));
     await waitFor(() => {
       expect(screen.getByText(/Mohali \/ Chandigarh, India/i)).toBeInTheDocument();
     });
 
-    // Toggle HEPA purifier checkbox
     const purifierBox = screen.getByRole('checkbox', { name: /HEPA Air Purifier/i });
     fireEvent.click(purifierBox);
     await waitFor(() => {
       expect(screen.getByText(/HEPA Filter Pre-Mesh Vacuuming/i)).toBeInTheDocument();
     });
 
-    // Ask AI Assistant
     const qInput = screen.getByLabelText(/Ask a question about winter smog/i);
     fireEvent.change(qInput, { target: { value: 'Should we open windows?' } });
     fireEvent.click(screen.getByRole('button', { name: /Ask AI/i }));
@@ -235,7 +296,6 @@ describe('5. Full End-to-End UI User Flows & Accessibility', () => {
       expect(screen.getByText(/AirOXi Guidance/i)).toBeInTheDocument();
     });
 
-    // Open Settings & validate API key rejection
     fireEvent.click(screen.getByRole('button', { name: /Configure Gemini Key/i }));
     const keyInput = screen.getByLabelText(/Gemini API Key/i);
     fireEvent.change(keyInput, { target: { value: 'bad-key' } });

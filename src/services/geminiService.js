@@ -1,12 +1,22 @@
 /**
- * GenAI Advisory Service powered by Google Gemini API.
- * Uses environment key or session key with an intelligent structured fallback.
+ * GenAI Advisory Service powered by Google Gemini 2.5 Flash.
+ * Includes response caching, request timeouts, and structured fallback.
  */
 
 import { sanitizeInput, isValidApiKeyFormat } from '../utils/security.js';
+import { TtlCache, fetchWithTimeout } from '../utils/cache.js';
 
 const GEMINI_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+const planCache = new TtlCache(600_000, 20); // 10-minute TTL
+
+/**
+ * Clears cached AI plans (useful on API key update or testing).
+ */
+export function clearPlanCache() {
+  planCache.clear();
+}
 
 /**
  * Resolves the active Gemini API key from env or sessionStorage.
@@ -28,7 +38,8 @@ export function getActiveApiKey() {
 
 /**
  * Builds deterministic, context-aware fallback advice when no API key is configured.
- * Ensures the app remains 100% functional for evaluators.
+ * @param {object} telemetry
+ * @param {object} profile
  */
 function buildStructuredFallbackPlan(telemetry, profile) {
   const isSevere = telemetry.aqi >= 200;
@@ -97,12 +108,22 @@ function buildStructuredFallbackPlan(telemetry, profile) {
 }
 
 /**
- * Generates a tailored winter smog action plan using Gemini 2.5 Flash.
+ * Generates a tailored winter smog action plan using Gemini 2.5 Flash with caching.
+ * @param {object} telemetry
+ * @param {object} profile
  */
 export async function generateTailoredPlan(telemetry, profile) {
   const apiKey = getActiveApiKey();
+  const cacheKey = `${telemetry.city}:${telemetry.aqi}:${profile.household}:${profile.commute}:${profile.hasPurifier}:${Boolean(apiKey)}`;
+  const cached = planCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   if (!apiKey) {
-    return buildStructuredFallbackPlan(telemetry, profile);
+    const fallback = buildStructuredFallbackPlan(telemetry, profile);
+    planCache.set(cacheKey, fallback);
+    return fallback;
   }
 
   const prompt = `You are AirOXi AI, an Urban Air Quality & Winter Smog Defense Assistant.
@@ -125,14 +146,18 @@ Return ONLY valid JSON matching this exact structure (no markdown fences):
 }`;
 
   try {
-    const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
-      }),
-    });
+    const res = await fetchWithTimeout(
+      `${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 1024 },
+        }),
+      },
+      8000
+    );
 
     if (!res.ok) {
       throw new Error(`Gemini API HTTP ${res.status}`);
@@ -143,10 +168,12 @@ Return ONLY valid JSON matching this exact structure (no markdown fences):
     const cleaned = rawText.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(cleaned);
 
-    return {
+    const liveResult = {
       ...parsed,
       poweredBy: 'Google Gemini 2.5 Flash (Live GenAI)',
     };
+    planCache.set(cacheKey, liveResult);
+    return liveResult;
   } catch {
     return buildStructuredFallbackPlan(telemetry, profile);
   }
@@ -154,6 +181,9 @@ Return ONLY valid JSON matching this exact structure (no markdown fences):
 
 /**
  * Answers a family's custom question about air quality and smog safety.
+ * @param {string} rawQuestion
+ * @param {object} telemetry
+ * @param {object} profile
  */
 export async function askAirQualityAssistant(rawQuestion, telemetry, profile) {
   const question = sanitizeInput(rawQuestion);
@@ -172,22 +202,26 @@ export async function askAirQualityAssistant(rawQuestion, telemetry, profile) {
   }
 
   try {
-    const res = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: `You are AirOXi AI. City: ${telemetry.city}, AQI: ${telemetry.aqi}, PM2.5: ${telemetry.pm25}, Household: ${profile.household}. Answer concisely in 3-4 practical sentences with clear impact: ${question}`,
-              },
-            ],
-          },
-        ],
-        generationConfig: { temperature: 0.5, maxOutputTokens: 300 },
-      }),
-    });
+    const res = await fetchWithTimeout(
+      `${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `You are AirOXi AI. City: ${telemetry.city}, AQI: ${telemetry.aqi}, PM2.5: ${telemetry.pm25}, Household: ${profile.household}. Answer concisely in 3-4 practical sentences with clear impact: ${question}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.5, maxOutputTokens: 300 },
+        }),
+      },
+      8000
+    );
 
     if (!res.ok) {
       throw new Error('Gemini request failed');
