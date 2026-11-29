@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import App from '../App.jsx';
 import ErrorBoundary from '../components/ErrorBoundary.jsx';
-import { sanitizeInput, isValidApiKeyFormat } from '../utils/security.js';
+import {
+  sanitizeInput,
+  isValidApiKeyFormat,
+  writeSessionApiKey,
+  readSessionApiKey,
+  clearSessionApiKey,
+} from '../utils/security.js';
 import { TtlCache } from '../utils/cache.js';
 import { calculateImpact, SUSTAINABLE_ACTIONS } from '../utils/impactCalculator.js';
 import {
@@ -15,12 +21,18 @@ import {
   generateTailoredPlan,
   askAirQualityAssistant,
   getActiveApiKey,
+  isValidPlanShape,
   clearPlanCache,
 } from '../services/geminiService.js';
 
 describe('1. Extreme Security & Adversarial Sanitization', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
   it('strips XSS script tags, null bytes, and control characters', () => {
-    const payload = '\u0000\u0007<script>fetch("evil.com")</script><img onerror=alert(1)>Delhi\u007F';
+    const payload =
+      '\u0000\u0007<script>fetch("evil.com")</script><img onerror=alert(1)>Delhi\u007F';
     const result = sanitizeInput(payload);
     expect(result).not.toContain('<');
     expect(result).not.toContain('>');
@@ -40,12 +52,17 @@ describe('1. Extreme Security & Adversarial Sanitization', () => {
     expect(sanitizeInput(payload).length).toBe(500);
   });
 
-  it('validates Gemini API key format against edge cases', () => {
+  it('validates and persists Gemini API keys strictly in sessionStorage', () => {
     expect(isValidApiKeyFormat('AIzaSyD1234567890abcdefghijk')).toBe(true);
     expect(isValidApiKeyFormat('AIzaSyShort')).toBe(false);
     expect(isValidApiKeyFormat('sk-openai-12345678901234567890')).toBe(false);
     expect(isValidApiKeyFormat('AIzaSyHas Space In Key 123456')).toBe(false);
     expect(isValidApiKeyFormat(null)).toBe(false);
+
+    writeSessionApiKey('AIzaSyValidTestSessionKey987654');
+    expect(readSessionApiKey()).toBe('AIzaSyValidTestSessionKey987654');
+    clearSessionApiKey();
+    expect(readSessionApiKey()).toBe('');
   });
 });
 
@@ -75,7 +92,9 @@ describe('2. Efficiency: TTL + LRU Cache & Deduplication', () => {
     clearAqiCache();
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ current: { us_aqi: 210, pm2_5: 130, pm10: 200, nitrogen_dioxide: 40 } }),
+      json: async () => ({
+        current: { us_aqi: 210, pm2_5: 130, pm10: 200, nitrogen_dioxide: 40 },
+      }),
     });
 
     await fetchAirQualityByCoords(28.61, 77.2, 'New Delhi');
@@ -150,7 +169,7 @@ describe('4. AQI Telemetry, Severity Tiers & Offline Resilience', () => {
   });
 });
 
-describe('5. GenAI Gemini Service & Resilient Fallback', () => {
+describe('5. GenAI Gemini Service, Header Auth & Schema Validation', () => {
   beforeEach(() => {
     sessionStorage.clear();
     clearPlanCache();
@@ -160,6 +179,18 @@ describe('5. GenAI Gemini Service & Resilient Fallback', () => {
     sessionStorage.clear();
     clearPlanCache();
     vi.restoreAllMocks();
+  });
+
+  it('validates LLM JSON plan schema strictly', () => {
+    expect(isValidPlanShape(null)).toBe(false);
+    expect(isValidPlanShape({ summary: 'Missing arrays' })).toBe(false);
+    expect(
+      isValidPlanShape({
+        summary: 'Valid',
+        dailyRoutine: [{ window: '7AM', action: 'Stay indoors', impact: '35%' }],
+        indoorHacks: [{ title: 'Wet mop', cost: 'Zero', detail: 'Mop twice' }],
+      })
+    ).toBe(true);
   });
 
   it('generates structured fallback plan when no Gemini key is configured', async () => {
@@ -173,7 +204,7 @@ describe('5. GenAI Gemini Service & Resilient Fallback', () => {
     expect(plan.indoorHacks.some((h) => h.title.includes('MERV-13'))).toBe(true);
   });
 
-  it('parses live Gemini 2.5 Flash JSON response (including markdown fences)', async () => {
+  it('sends Gemini key via x-goog-api-key header (never URL) and parses JSON', async () => {
     sessionStorage.setItem('airoxi_gemini_key', 'AIzaSyTestLiveKey1234567890123');
     expect(getActiveApiKey()).toBe('AIzaSyTestLiveKey1234567890123');
 
@@ -200,6 +231,10 @@ describe('5. GenAI Gemini Service & Resilient Fallback', () => {
     );
     expect(plan.summary).toBe('Live Gemini Delhi Smog Plan');
     expect(plan.poweredBy).toContain('Gemini 2.5 Flash');
+
+    const [calledUrl, calledInit] = global.fetch.mock.calls[0];
+    expect(calledUrl).not.toContain('AIza');
+    expect(calledInit.headers['x-goog-api-key']).toBe('AIzaSyTestLiveKey1234567890123');
   });
 
   it('handles conversational Q&A safely even with blank or offline state', async () => {
@@ -254,19 +289,24 @@ describe('6. Full End-to-End UI User Flows, ErrorBoundary & Accessibility', () =
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent(/Something went wrong/i);
-    expect(screen.getByRole('button', { name: /Recover Interface/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Recover Interface/i })
+    ).toBeInTheDocument();
     spy.mockRestore();
   });
 
   it('verifies semantic HTML landmarks and skip-to-content accessibility', async () => {
     render(<App />);
-    expect(screen.getByRole('link', { name: /Skip to main content/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Skip to main content/i })
+    ).toBeInTheDocument();
     expect(screen.getByRole('banner')).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText(/Low-Emission Daily Routine/i)).toBeInTheDocument();
+      expect(screen.getByText(/Sustainable Swaps & Impact/i)).toBeInTheDocument();
     });
   });
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Header from './components/Header.jsx';
 import SettingsPanel from './components/SettingsPanel.jsx';
@@ -7,35 +7,32 @@ import LifestyleForm from './components/LifestyleForm.jsx';
 import ActionPlanSection from './components/ActionPlanSection.jsx';
 import ImpactCalculatorSection from './components/ImpactCalculatorSection.jsx';
 import AiAdvisorSection from './components/AiAdvisorSection.jsx';
+import { useAirQuality } from './hooks/useAirQuality.js';
+import { useSmogPlan } from './hooks/useSmogPlan.js';
+import { getAqiSeverity } from './services/aqiService.js';
 import {
-  PRESET_CITIES,
-  fetchAirQualityByCoords,
-  searchCityAirQuality,
-  getAqiSeverity,
-} from './services/aqiService.js';
-import {
-  generateTailoredPlan,
   askAirQualityAssistant,
   getActiveApiKey,
   clearPlanCache,
 } from './services/geminiService.js';
 import { calculateImpact } from './utils/impactCalculator.js';
-import { sanitizeInput, isValidApiKeyFormat } from './utils/security.js';
+import {
+  sanitizeInput,
+  isValidApiKeyFormat,
+  writeSessionApiKey,
+  clearSessionApiKey,
+} from './utils/security.js';
 
 export default function App() {
-  const [cityQuery, setCityQuery] = useState('');
-  const [telemetry, setTelemetry] = useState({
-    city: 'New Delhi, India',
-    aqi: 268,
-    pm25: 184.2,
-    pm10: 276.0,
-    no2: 52.4,
-    o3: 31.8,
-    source: 'Loading live telemetry...',
-    updatedAt: '--:--',
-  });
-  const [aqiError, setAqiError] = useState('');
-  const [loadingAqi, setLoadingAqi] = useState(false);
+  const {
+    cityQuery,
+    setCityQuery,
+    telemetry,
+    aqiError,
+    loadingAqi,
+    loadPresetCity,
+    handleCitySearch,
+  } = useAirQuality();
 
   const [profile, setProfile] = useState({
     household: 'kids-elderly',
@@ -43,14 +40,12 @@ export default function App() {
     hasPurifier: false,
   });
 
-  const [plan, setPlan] = useState(null);
-  const [loadingPlan, setLoadingPlan] = useState(false);
+  const { plan, loadingPlan, reloadPlan } = useSmogPlan(telemetry, profile);
 
   const [selectedActions, setSelectedActions] = useState([
     'wet-mopping',
     'ventilation-window',
   ]);
-
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
   const [askingAi, setAskingAi] = useState(false);
@@ -58,60 +53,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [keyStatus, setKeyStatus] = useState('');
-
-  const loadPresetCity = useCallback(async (preset) => {
-    setLoadingAqi(true);
-    setAqiError('');
-    const result = await fetchAirQualityByCoords(
-      preset.lat,
-      preset.lon,
-      `${preset.name}, ${preset.country}`
-    );
-    setTelemetry(result);
-    setLoadingAqi(false);
-  }, []);
-
-  useEffect(() => {
-    loadPresetCity(PRESET_CITIES[0]);
-  }, [loadPresetCity]);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function refreshPlan() {
-      setLoadingPlan(true);
-      const generated = await generateTailoredPlan(telemetry, profile);
-      if (!cancelled) {
-        setPlan(generated);
-        setLoadingPlan(false);
-      }
-    }
-    refreshPlan();
-    return () => {
-      cancelled = true;
-    };
-  }, [telemetry, profile]);
-
-  const handleCitySearch = useCallback(
-    async (e) => {
-      e.preventDefault();
-      const cleaned = sanitizeInput(cityQuery);
-      if (!cleaned) {
-        setAqiError('Please enter a city name.');
-        return;
-      }
-      setLoadingAqi(true);
-      setAqiError('');
-      try {
-        const result = await searchCityAirQuality(cleaned);
-        setTelemetry(result);
-      } catch (err) {
-        setAqiError(err.message);
-      } finally {
-        setLoadingAqi(false);
-      }
-    },
-    [cityQuery]
-  );
+  const [hasKey, setHasKey] = useState(() => Boolean(getActiveApiKey()));
 
   const handleProfileChange = useCallback((field, value) => {
     setProfile((prev) => ({ ...prev, [field]: value }));
@@ -141,22 +83,25 @@ export default function App() {
       e.preventDefault();
       const trimmed = apiKeyInput.trim();
       if (!trimmed) {
-        sessionStorage.removeItem('airoxi_gemini_key');
+        clearSessionApiKey();
         clearPlanCache();
+        setHasKey(Boolean(getActiveApiKey()));
         setKeyStatus('Session key cleared.');
+        reloadPlan();
         return;
       }
       if (!isValidApiKeyFormat(trimmed)) {
         setKeyStatus('Invalid Gemini API key format (should start with AIza).');
         return;
       }
-      sessionStorage.setItem('airoxi_gemini_key', trimmed);
+      writeSessionApiKey(trimmed);
       clearPlanCache();
       setApiKeyInput('');
+      setHasKey(true);
       setKeyStatus('Gemini API key saved securely in sessionStorage.');
-      generateTailoredPlan(telemetry, profile).then(setPlan);
+      reloadPlan();
     },
-    [apiKeyInput, telemetry, profile]
+    [apiKeyInput, reloadPlan]
   );
 
   const handleToggleSettings = useCallback(() => {
@@ -168,7 +113,6 @@ export default function App() {
     () => calculateImpact(selectedActions, telemetry.pm25),
     [selectedActions, telemetry.pm25]
   );
-  const hasKey = Boolean(getActiveApiKey());
 
   return (
     <ErrorBoundary>
@@ -205,10 +149,7 @@ export default function App() {
               severity={severity}
             />
 
-            <LifestyleForm
-              profile={profile}
-              onProfileChange={handleProfileChange}
-            />
+            <LifestyleForm profile={profile} onProfileChange={handleProfileChange} />
           </aside>
 
           <div className="stack">

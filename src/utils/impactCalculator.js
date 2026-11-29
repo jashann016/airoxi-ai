@@ -11,7 +11,8 @@ export const SUSTAINABLE_ACTIONS = [
     pm25ReductionPct: 14,
     co2SavedKgMonth: 38.5,
     costSavedInrMonth: 1800,
-    explanation: 'Reduces tailpipe NOx and particulate emissions during peak morning inversion.',
+    explanation:
+      'Reduces tailpipe NOx and particulate emissions during peak morning inversion.',
   },
   {
     id: 'wet-mopping',
@@ -20,7 +21,8 @@ export const SUSTAINABLE_ACTIONS = [
     pm25ReductionPct: 22,
     co2SavedKgMonth: 0,
     costSavedInrMonth: 0,
-    explanation: 'Prevents settled PM2.5 dust from re-suspending into breathing zones indoors.',
+    explanation:
+      'Prevents settled PM2.5 dust from re-suspending into breathing zones indoors.',
   },
   {
     id: 'ventilation-window',
@@ -29,7 +31,8 @@ export const SUSTAINABLE_ACTIONS = [
     pm25ReductionPct: 18,
     co2SavedKgMonth: 4.2,
     costSavedInrMonth: 350,
-    explanation: 'Afternoon sunlight breaks thermal inversion, cutting indoor-outdoor smog trapping.',
+    explanation:
+      'Afternoon sunlight breaks thermal inversion, cutting indoor-outdoor smog trapping.',
   },
   {
     id: 'electric-cooking',
@@ -38,7 +41,8 @@ export const SUSTAINABLE_ACTIONS = [
     pm25ReductionPct: 26,
     co2SavedKgMonth: 16.0,
     costSavedInrMonth: 450,
-    explanation: 'Eliminates indoor NO2 and ultrafine cooking aerosols that rival outdoor smog.',
+    explanation:
+      'Eliminates indoor NO2 and ultrafine cooking aerosols that rival outdoor smog.',
   },
   {
     id: 'biophilic-plants',
@@ -47,7 +51,8 @@ export const SUSTAINABLE_ACTIONS = [
     pm25ReductionPct: 10,
     co2SavedKgMonth: 2.8,
     costSavedInrMonth: 200,
-    explanation: 'Seals infiltration cracks and buffers indoor VOCs and overnight CO2 buildup.',
+    explanation:
+      'Seals infiltration cracks and buffers indoor VOCs and overnight CO2 buildup.',
   },
 ];
 
@@ -74,7 +79,9 @@ export function calculateImpact(selectedActionIds, currentPm25 = 150) {
 
   const rawReductionPct = Math.round((1 - remainingExposure) * 100);
   const totalPm25ReductionPct = Math.min(rawReductionPct, 82);
-  const estimatedIndoorPm25 = Number((currentPm25 * (1 - totalPm25ReductionPct / 100)).toFixed(1));
+  const estimatedIndoorPm25 = Number(
+    (currentPm25 * (1 - totalPm25ReductionPct / 100)).toFixed(1)
+  );
 
   return {
     totalPm25ReductionPct,

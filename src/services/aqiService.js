@@ -1,12 +1,13 @@
 /**
  * Live Air Quality Service using Open-Meteo Geocoding & Air Quality APIs.
- * Includes in-memory TTL caching and timeout-bounded fetch requests.
+ * Includes in-memory TTL caching, data-driven severity mapping, and timeouts.
  */
 
 import { sanitizeInput } from '../utils/security.js';
 import { TtlCache, fetchWithTimeout } from '../utils/cache.js';
 
 const aqiCache = new TtlCache(300_000, 30); // 5-minute TTL
+const REQUEST_TIMEOUT_MS = 5000;
 
 export const PRESET_CITIES = [
   { name: 'New Delhi', country: 'India', lat: 28.6139, lon: 77.209 },
@@ -17,6 +18,47 @@ export const PRESET_CITIES = [
   { name: 'Lahore', country: 'Pakistan', lat: 31.5204, lon: 74.3587 },
 ];
 
+const AQI_SEVERITY_TIERS = [
+  {
+    max: 50,
+    label: 'Good',
+    badge: 'good',
+    advice: 'Air quality is healthy. Safe for outdoor routines and natural ventilation.',
+  },
+  {
+    max: 100,
+    label: 'Moderate',
+    badge: 'moderate',
+    advice: 'Acceptable air quality; sensitive groups should monitor outdoor exertion.',
+  },
+  {
+    max: 150,
+    label: 'Unhealthy for Sensitive Groups',
+    badge: 'sensitive',
+    advice:
+      'Children, elderly, and asthma patients should limit prolonged outdoor exposure.',
+  },
+  {
+    max: 200,
+    label: 'Unhealthy',
+    badge: 'unhealthy',
+    advice: 'Use N95 masks outdoors and run indoor HEPA/wet-mopping protocols.',
+  },
+  {
+    max: 300,
+    label: 'Very Unhealthy',
+    badge: 'very-unhealthy',
+    advice: 'Winter smog alert: Avoid outdoor exercise and seal indoor air gaps.',
+  },
+  {
+    max: Infinity,
+    label: 'Hazardous',
+    badge: 'hazardous',
+    advice:
+      'Severe Smog Emergency: Stay indoors, use air purification, and minimize emissions.',
+  },
+];
+
 /**
  * Clears the internal AQI telemetry cache (useful for testing/refresh).
  */
@@ -25,63 +67,37 @@ export function clearAqiCache() {
 }
 
 /**
- * Classifies US AQI numeric score into severity metadata.
+ * Classifies US AQI numeric score into severity metadata using a threshold lookup table.
  * @param {number} aqi - US AQI value (0-500+).
- * @returns {{ label: string, color: string, bg: string, badge: string, advice: string }}
+ * @returns {{ label: string, badge: string, advice: string }}
  */
 export function getAqiSeverity(aqi) {
-  const value = Number(aqi) || 0;
-  if (value <= 50) {
-    return {
-      label: 'Good',
-      color: '#15803d',
-      bg: '#dcfce7',
-      badge: 'good',
-      advice: 'Air quality is healthy. Safe for outdoor routines and natural ventilation.',
-    };
-  }
-  if (value <= 100) {
-    return {
-      label: 'Moderate',
-      color: '#a16207',
-      bg: '#fef9c3',
-      badge: 'moderate',
-      advice: 'Acceptable air quality; sensitive groups should monitor outdoor exertion.',
-    };
-  }
-  if (value <= 150) {
-    return {
-      label: 'Unhealthy for Sensitive Groups',
-      color: '#c2410c',
-      bg: '#ffedd5',
-      badge: 'sensitive',
-      advice: 'Children, elderly, and asthma patients should limit prolonged outdoor exposure.',
-    };
-  }
-  if (value <= 200) {
-    return {
-      label: 'Unhealthy',
-      color: '#b91c1c',
-      bg: '#fee2e2',
-      badge: 'unhealthy',
-      advice: 'Use N95 masks outdoors and run indoor HEPA/wet-mopping protocols.',
-    };
-  }
-  if (value <= 300) {
-    return {
-      label: 'Very Unhealthy',
-      color: '#7e22ce',
-      bg: '#f3e8ff',
-      badge: 'very-unhealthy',
-      advice: 'Winter smog alert: Avoid outdoor exercise and seal indoor air gaps.',
-    };
-  }
+  const value = Math.max(0, Number(aqi) || 0);
+  const tier =
+    AQI_SEVERITY_TIERS.find((entry) => value <= entry.max) ||
+    AQI_SEVERITY_TIERS[AQI_SEVERITY_TIERS.length - 1];
+
   return {
-    label: 'Hazardous',
-    color: '#881337',
-    bg: '#ffe4e6',
-    badge: 'hazardous',
-    advice: 'Severe Smog Emergency: Stay indoors, use air purification, and minimize emissions.',
+    label: tier.label,
+    badge: tier.badge,
+    advice: tier.advice,
+  };
+}
+
+/**
+ * Builds an offline baseline telemetry snapshot when external APIs are unreachable.
+ * @param {string} cityName
+ */
+function buildOfflineTelemetry(cityName) {
+  return {
+    city: cityName,
+    aqi: 268,
+    pm25: 184.2,
+    pm10: 276.0,
+    no2: 52.4,
+    o3: 31.8,
+    source: 'Winter Smog Baseline Model (Offline Fallback)',
+    updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
   };
 }
 
@@ -104,7 +120,7 @@ export async function fetchAirQualityByCoords(lat, lon, cityName) {
     `&current=us_aqi,pm2_5,pm10,carbon_monoxide,nitrogen_dioxide,ozone`;
 
   try {
-    const response = await fetchWithTimeout(url, {}, 5000);
+    const response = await fetchWithTimeout(url, {}, REQUEST_TIMEOUT_MS);
     if (!response.ok) {
       throw new Error(`AQI API returned ${response.status}`);
     }
@@ -119,22 +135,16 @@ export async function fetchAirQualityByCoords(lat, lon, cityName) {
       no2: Number((current.nitrogen_dioxide ?? 44.2).toFixed(1)),
       o3: Number((current.ozone ?? 38.0).toFixed(1)),
       source: 'Open-Meteo Live Telemetry',
-      updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      updatedAt: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     };
 
     aqiCache.set(cacheKey, result);
     return result;
   } catch {
-    return {
-      city: cityName,
-      aqi: 268,
-      pm25: 184.2,
-      pm10: 276.0,
-      no2: 52.4,
-      o3: 31.8,
-      source: 'Winter Smog Baseline Model (Offline Fallback)',
-      updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+    return buildOfflineTelemetry(cityName);
   }
 }
 
@@ -150,7 +160,7 @@ export async function searchCityAirQuality(rawCityQuery) {
 
   try {
     const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`;
-    const geoRes = await fetchWithTimeout(geoUrl, {}, 5000);
+    const geoRes = await fetchWithTimeout(geoUrl, {}, REQUEST_TIMEOUT_MS);
     if (!geoRes.ok) {
       throw new Error('Geocoding service unavailable');
     }

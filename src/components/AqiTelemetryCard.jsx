@@ -63,11 +63,7 @@ function AqiTelemetryCard({
         ))}
       </div>
 
-      <div
-        className="aqi-card"
-        data-severity={severity.badge}
-        aria-live="polite"
-      >
+      <div className="aqi-card" data-severity={severity.badge} aria-live="polite">
         <div className="aqi-score-row">
           <div>
             <div className="aqi-city-title">{telemetry.city}</div>

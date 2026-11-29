@@ -1,8 +1,8 @@
 import React from 'react';
-import { Sparkles, Clock, ShieldCheck } from 'lucide-react';
+import { Sparkles, Clock, ShieldCheck, Recycle } from 'lucide-react';
 
 /**
- * Displays the GenAI-tailored winter smog daily routine and indoor air hacks.
+ * Displays the GenAI-tailored winter smog daily routine, indoor hacks, and eco swaps.
  */
 function ActionPlanSection({ plan, loadingPlan }) {
   return (
@@ -49,6 +49,23 @@ function ActionPlanSection({ plan, loadingPlan }) {
               ))}
             </div>
           </div>
+
+          {Array.isArray(plan.sustainableAlternatives) &&
+            plan.sustainableAlternatives.length > 0 && (
+              <div>
+                <h3>
+                  <Recycle size={17} aria-hidden="true" /> Sustainable Swaps &amp; Impact
+                </h3>
+                <div className="stack-compact">
+                  {plan.sustainableAlternatives.map((alt) => (
+                    <article key={alt.swap} className="routine-item">
+                      <p className="item-title">{alt.swap}</p>
+                      <p className="item-impact">{alt.impact}</p>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
         </div>
       )}
     </section>
